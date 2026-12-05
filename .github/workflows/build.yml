@@ -254,7 +254,7 @@ jobs:
 
         # 关键包硬校验：这些缺一个固件就不完整
         fail=0
-        for p in xray-bin sing-box-bin v2ray-geoip v2ray-geosite luci-app-passwall luci-app-openclash luci-theme-argon kmod-tun frpc frps luci-app-frpc luci-app-frps kmod-nft-bridge kmod-ebtables kmod-ebtables-ipv4 kmod-ebtables-ipv6 kmod-br-netfilter ebtables-legacy ebtables-legacy-utils mihomo-core; do
+        for p in xray-bin sing-box-bin v2ray-geoip v2ray-geosite luci-app-passwall clashoo yq-bin luci-theme-argon kmod-tun frpc frps luci-app-frpc luci-app-frps kmod-nft-bridge kmod-ebtables kmod-ebtables-ipv4 kmod-ebtables-ipv6 kmod-br-netfilter ebtables-legacy ebtables-legacy-utils; do
           if ! grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
             echo "::error::关键包未选中: ${p}"
             fail=1
@@ -337,7 +337,7 @@ jobs:
         make defconfig
         grep -q '^CONFIG_TARGET_ramips_mt7621_DEVICE_xiaomi_mi-router-cr6608=y$' .config
         grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
-        ! grep -qE '^CONFIG_PACKAGE_(adguardhome|xray-core|luci-app-passwall|luci-app-openclash|zerotier|ddns-go|luci-app-store)=y$' .config
+        ! grep -qE '^CONFIG_PACKAGE_(adguardhome|xray-core|luci-app-passwall|clashoo|yq-bin|zerotier|ddns-go|luci-app-store)=y$' .config
         # 不执行 make package/clean：package/install 会重建 root-ramips，
         # 只安装新配置选中的包；保留已编译产物能显著缩短救援盘构建时间。
         make -j$(nproc) || make -j1 V=s
@@ -349,7 +349,7 @@ jobs:
         echo "===== 轻量救援盘包数量 ====="
         wc -l "$F/initramfs.manifest"
         echo "===== 救援盘禁止包含的正式服务 ====="
-        ! grep -E '^(adguardhome|xray-core|zerotier|ddns-go|luci-app-passwall|luci-app-openclash|luci-app-store) ' "$F/initramfs.manifest"
+        ! grep -E '^(adguardhome|xray-core|zerotier|ddns-go|luci-app-passwall|clashoo|yq-bin|luci-app-store) ' "$F/initramfs.manifest"
 
     - name: 校验固件结构、设备 ID、CRC 和尺寸
       run: |

@@ -36,8 +36,10 @@ CONFIG_PACKAGE_luci-app-zerotier=y
 # CONFIG_PACKAGE_adguardhome is not set
 # CONFIG_PACKAGE_luci-app-adguardhome is not set
 
-# ---- OpenClash Mihomo 内核（构建时从官方 core/master 获取）----
-CONFIG_PACKAGE_mihomo-core=y
+# ---- Clashoo（mihomo 双内核面板，替代 OpenClash）----
+# 预编译包在 customize.sh 里拆包落位；luci 界面合并进同一个包
+CONFIG_PACKAGE_clashoo=y
+# CONFIG_PACKAGE_mihomo-core is not set
 
 # ---- PassWall 最新核心（插件源码更新，核心用预编译二进制）----
 CONFIG_PACKAGE_luci-app-passwall=y

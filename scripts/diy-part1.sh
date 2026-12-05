@@ -4,8 +4,8 @@
 # 添加PassWall feeds（只需要packages，包含luci-app-passwall和所有依赖）
 echo "src-git passwall_packages https://github.com/xiaorouji/openwrt-passwall-packages.git;main" >> feeds.conf.default
 
-# 添加OpenClash feeds
-echo "src-git openclash https://github.com/vernesong/OpenClash.git;master" >> feeds.conf.default
+# OpenClash feeds 已移除：改用 Clashoo（mihomo 双内核），包体在 customize.sh 里
+# 直接取预编译 ipk 拆包落位，不再需要 vernesong/OpenClash 这个 feed。
 
 # 添加Argon主题
 echo "src-git argon https://github.com/jerrykuku/luci-theme-argon.git;master" >> feeds.conf.default

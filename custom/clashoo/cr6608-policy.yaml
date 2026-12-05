@@ -1,0 +1,107 @@
+# ============================================================================
+# CR6608 代理策略模板（mihomo / Clash Meta）
+# 由固件预置在 /usr/share/clashoo/config/custom/cr6608-policy.yaml
+#
+# 用法（刷机后一次性，两分钟）：
+#   1) 把下面三处 SUB_URL 换成机场订阅链接（三个 provider 用同一条链接）
+#   2) cp 到 /etc/clashoo/config.yaml
+#   3) LuCI → 服务 → Clashoo：内核选 mihomo 稳定版，勾"仅内核模式"，启用
+#
+# 设计意图：
+#   · filter 用正则把 ×1.5 / ×1.22 / IPLC / 看片专线 全部物理排除，只留 ×0.96
+#   · fallback 只在当前节点探测失败才换，不按延迟择优 → IP 不会来回跳
+#   · AI 域名单独走 select 组，手选后永久锁死（store-selected 记住选择）
+# ============================================================================
+
+mixed-port: 7890
+redir-port: 7891
+tproxy-port: 7982
+routing-mark: 6666
+allow-lan: true
+bind-address: '*'
+mode: rule
+log-level: info
+ipv6: false
+external-controller: 0.0.0.0:9090
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+  store-proxy-provider: true
+
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+  proxy-server-nameserver:
+    - 223.5.5.5
+  respect-rules: true
+
+# ---- 候选池准入：只放 ×0.96 的 USA / HK / Japan GO 线 ----
+proxy-providers:
+  机场-美国:
+    type: http
+    url: "SUB_URL"
+    interval: 3600
+    path: ./providers/us.yaml
+    filter: "(?i)(usa|美国).*×0\\.96"
+    exclude-filter: "(?i)(看片|iplc|×1\\.|×0\\.86|流量剩余|到期时间)"
+    header:
+      User-Agent: ["clash-verge/v2.0"]
+    health-check: { enable: true, url: https://www.gstatic.com/generate_204, interval: 600 }
+
+  机场-香港:
+    type: http
+    url: "SUB_URL"
+    interval: 3600
+    path: ./providers/hk.yaml
+    filter: "(?i)(hk|hong ?kong|香港).*×0\\.96"
+    exclude-filter: "(?i)(看片|iplc|×1\\.|×0\\.86|流量剩余|到期时间)"
+    header:
+      User-Agent: ["clash-verge/v2.0"]
+    health-check: { enable: true, url: https://www.gstatic.com/generate_204, interval: 600 }
+
+  机场-日本:
+    type: http
+    url: "SUB_URL"
+    interval: 3600
+    path: ./providers/jp.yaml
+    filter: "(?i)(japan|日本).*×0\\.96"
+    exclude-filter: "(?i)(看片|iplc|×1\\.|×0\\.86|流量剩余|到期时间)"
+    header:
+      User-Agent: ["clash-verge/v2.0"]
+    health-check: { enable: true, url: https://www.gstatic.com/generate_204, interval: 600 }
+
+# ---- 策略组：use 的顺序就是地区优先级（美国 → 香港 → 日本）----
+proxy-groups:
+  - name: 日常
+    type: fallback
+    use: [机场-美国, 机场-香港, 机场-日本]
+    url: https://www.gstatic.com/generate_204
+    interval: 600
+    lazy: true
+
+  # 需要固定出口的场景（AI 工具等）：手选一次，之后永不自动切
+  - name: 固定出口
+    type: select
+    use: [机场-美国, 机场-香港, 机场-日本]
+
+  - name: 兜底
+    type: select
+    use: [机场-香港, 机场-日本, 机场-美国]
+
+rules:
+  - DOMAIN-SUFFIX,openai.com,固定出口
+  - DOMAIN-SUFFIX,chatgpt.com,固定出口
+  - DOMAIN-SUFFIX,anthropic.com,固定出口
+  - DOMAIN-SUFFIX,claude.ai,固定出口
+  - DOMAIN-SUFFIX,gemini.google.com,固定出口
+  - DOMAIN-SUFFIX,aistudio.google.com,固定出口
+  - DOMAIN-SUFFIX,perplexity.ai,固定出口
+  - MATCH,日常

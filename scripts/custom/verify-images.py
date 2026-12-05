@@ -75,7 +75,7 @@ def main():
                 packages.add(line.split(" - ", 1)[0].strip())
         required = {
             "base-files", "procd", "fstools", "mtd", "ubi-utils", "netifd",
-            "xray-bin", "sing-box-bin", "luci-app-passwall", "luci-app-openclash", "kmod-tun",
+            "xray-bin", "sing-box-bin", "luci-app-passwall", "clashoo", "yq-bin", "kmod-tun",
         }
         missing = sorted(required - packages)
         assert not missing, f"正式系统 manifest 缺少关键包: {missing}"
@@ -86,7 +86,7 @@ def main():
         report["full_system_required_packages"] = "PASS"
     rescue_manifest = root / "initramfs.manifest"
     if rescue_manifest.is_file():
-        forbidden = ("adguardhome", "xray-core", "xray-bin", "sing-box-bin", "zerotier", "ddns-go", "luci-app-passwall")
+        forbidden = ("adguardhome", "xray-core", "xray-bin", "sing-box-bin", "zerotier", "ddns-go", "luci-app-passwall", "clashoo", "yq-bin")
         content = rescue_manifest.read_text(encoding="utf-8")
         present = [p for p in forbidden if re.search(rf"^{re.escape(p)} - ", content, re.M)]
         assert not present, f"救援盘不应包含完整服务: {present}"

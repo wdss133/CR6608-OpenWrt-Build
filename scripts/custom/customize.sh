@@ -339,34 +339,129 @@ else
   config_set "$MAIN_CONFIG" CONFIG_PACKAGE_luci-app-frps n
 fi
 
-# --- Mihomo core for OpenClash：把官方 mipsle-softfloat 内核直接预装进固件 ---
-# 当前 ImmortalWrt feed 的 luci-app-openclash 没有 LUCI_APP_OPENCLASH_INCLUDE_CORE 选项，
-# 因此不升级插件，而是单独放一个只负责安装 /etc/openclash/core/clash_meta 的内核包。
-mihomo_core_dir="$SOURCE_TMP/mihomo-core"
+# --- yq-bin：Clashoo 的 YAML 合并依赖，24.10 feeds 里没有，取官方 mipsle 预编译 ---
+yq_dir="$SOURCE_TMP/yq-bin"
 if [ "$ARCH_NAME" = "mipsel" ]; then
-  mkdir -p "$mihomo_core_dir" package/mihomo-core/files
-  core_ok=0
-  for core_url in \
-    "https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-mipsle-softfloat.tar.gz" \
-    "https://github.com/vernesong/OpenClash/raw/refs/heads/core/master/meta/clash-linux-mipsle-softfloat.tar.gz"
+  mkdir -p "$yq_dir" package/yq-bin/files
+  yq_ok=0
+  for yq_url in \
+    "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_mipsle" \
+    "https://gh-proxy.com/https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_mipsle"
   do
-    if curl -fLsS --connect-timeout 20 --retry 3 "$core_url" -o "$mihomo_core_dir/clash_meta.tar.gz"; then
-      if tar -xzf "$mihomo_core_dir/clash_meta.tar.gz" -C "$mihomo_core_dir" clash; then
-        cp -f "$mihomo_core_dir/clash" package/mihomo-core/files/clash_meta
-        chmod 0755 package/mihomo-core/files/clash_meta
-        core_ok=1
-        break
-      fi
+    if curl -fLsS --connect-timeout 30 --retry 3 "$yq_url" -o "$yq_dir/yq"; then
+      yq_ok=1
+      break
     fi
-    warn "Mihomo 内核下载失败，尝试下一个地址: $core_url"
+    warn "yq 下载失败，尝试下一个地址: $yq_url"
   done
-
-  if [ "$core_ok" -eq 1 ]; then
-    cat > package/mihomo-core/Makefile <<'EOF'
+  if [ "$yq_ok" -eq 1 ]; then
+    cp -f "$yq_dir/yq" package/yq-bin/files/yq
+    chmod 0755 package/yq-bin/files/yq
+    cat > package/yq-bin/Makefile <<'EOF'
 include $(TOPDIR)/rules.mk
 
-PKG_NAME:=mihomo-core
-PKG_VERSION:=2026.11
+PKG_NAME:=yq-bin
+PKG_VERSION:=4.54.3
+PKG_RELEASE:=1
+PKG_LICENSE:=MIT
+
+include $(INCLUDE_DIR)/package.mk
+
+define Build/Prepare
+	mkdir -p $(PKG_BUILD_DIR)
+endef
+
+define Build/Compile
+endef
+
+define Package/yq-bin
+	SECTION:=utils
+	CATEGORY:=Utilities
+	TITLE:=yq YAML processor (prebuilt)
+	DEPENDS:=@mipsel
+	PKGARCH:=$(ARCH_PACKAGES)
+endef
+
+define Package/yq-bin/description
+	Prebuilt yq 4.54.3 (mipsle) used by Clashoo for config merging.
+endef
+
+define Package/yq-bin/install
+	$(INSTALL_DIR) $(1)/usr/bin
+	$(INSTALL_BIN) $(CURDIR)/files/yq $(1)/usr/bin/yq
+	-$(TARGET_CROSS)strip $(1)/usr/bin/yq >/dev/null 2>&1 || true
+endef
+
+$(eval $(call BuildPackage,yq-bin))
+EOF
+    config_set "$MAIN_CONFIG" CONFIG_PACKAGE_yq-bin y
+    log "  已加入 yq 4.54.3 预编译二进制"
+  else
+    warn "yq 全部下载失败，Clashoo 将无法合并配置"
+    config_set "$MAIN_CONFIG" CONFIG_PACKAGE_yq-bin n
+  fi
+else
+  config_set "$MAIN_CONFIG" CONFIG_PACKAGE_yq-bin n
+fi
+
+# --- Clashoo（mihomo + sing-box 双内核面板）替代 OpenClash ---
+# 24.10 树里没有 clashoo 的 feed；从源码编 mihomo 要 Go 1.23+ 加 gvisor，慢且易炸，
+# 所以直接取 kenzok8 发布的 mipsel_24kc 预编译包，拆出 data.tar.gz 落成本地包。
+# 该包封了两层：tar.gz( tar( debian-binary + control.tar.gz + data.tar.gz ) )
+clashoo_ver="2026.11.29.1.19.34-r1"
+clashoo_luci_ver="1.32.0-r3"
+clashoo_dir="$SOURCE_TMP/clashoo"
+clashoo_ok=0
+if [ "$ARCH_NAME" = "mipsel" ]; then
+  safe_rm package/clashoo
+  mkdir -p "$clashoo_dir" "$clashoo_dir/luci" package/clashoo/files
+
+  for base in \
+    "https://github.com/kenzok8/openwrt-clashoo/releases/download/v2026.11.29" \
+    "https://gh-proxy.com/https://github.com/kenzok8/openwrt-clashoo/releases/download/v2026.11.29"
+  do
+    if curl -fLsS --connect-timeout 30 --retry 3 \
+         "$base/clashoo_${clashoo_ver}_mipsel_24kc.ipk" -o "$clashoo_dir/clashoo.ipk" \
+       && tar -xzf "$clashoo_dir/clashoo.ipk" -C "$clashoo_dir" 2>/dev/null \
+       && tar -xzf "$clashoo_dir/data.tar.gz" -C package/clashoo/files 2>/dev/null; then
+      clashoo_ok=1
+      break
+    fi
+    warn "Clashoo 内核包下载/解包失败，尝试下一个地址: $base"
+  done
+
+  if [ "$clashoo_ok" -eq 1 ]; then
+    # LuCI 界面（0.39MB）叠加进同一个包：少一个包，少一处依赖，少一处失败点
+    for base in \
+      "https://github.com/kenzok8/openwrt-clashoo/releases/download/v2026.11.29" \
+      "https://gh-proxy.com/https://github.com/kenzok8/openwrt-clashoo/releases/download/v2026.11.29"
+    do
+      if curl -fLsS --connect-timeout 30 --retry 3 \
+           "$base/luci-app-clashoo_${clashoo_luci_ver}_all.ipk" -o "$clashoo_dir/luci.ipk" \
+         && tar -xzf "$clashoo_dir/luci.ipk" -C "$clashoo_dir/luci" 2>/dev/null \
+         && tar -xzf "$clashoo_dir/luci/data.tar.gz" -C package/clashoo/files 2>/dev/null; then
+        break
+      fi
+      warn "Clashoo LuCI 包下载/解包失败，尝试下一个地址: $base"
+    done
+
+    mkdir -p package/clashoo/files/etc/uci-defaults \
+             package/clashoo/files/usr/share/clashoo/config/custom
+    if [ -f "$CUSTOM_DIR/clashoo/cr6608-policy.yaml" ]; then
+      cp -f "$CUSTOM_DIR/clashoo/cr6608-policy.yaml" \
+            package/clashoo/files/usr/share/clashoo/config/custom/cr6608-policy.yaml
+    fi
+    if [ -f "$CUSTOM_DIR/clashoo/99-clashoo-cr6608" ]; then
+      cp -f "$CUSTOM_DIR/clashoo/99-clashoo-cr6608" \
+            package/clashoo/files/etc/uci-defaults/99-clashoo-cr6608
+      chmod 0755 package/clashoo/files/etc/uci-defaults/99-clashoo-cr6608
+    fi
+
+    cat > package/clashoo/Makefile <<'EOF'
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=clashoo
+PKG_VERSION:=2026.11.29
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-3.0
 
@@ -379,34 +474,42 @@ endef
 define Build/Compile
 endef
 
-define Package/mihomo-core
+define Package/clashoo
 	SECTION:=net
 	CATEGORY:=Network
-	TITLE:=Mihomo (Clash Meta) core for OpenClash
-	DEPENDS:=@mipsel +luci-app-openclash
+	TITLE:=Clashoo (Mihomo / Sing-box) proxy for OpenWrt
+	DEPENDS:=@mipsel +ca-bundle +curl +yq-bin +firewall4 +ip-full \
+		+coreutils-nohup +coreutils-timeout +kmod-inet-diag +kmod-nft-socket \
+		+kmod-nft-tproxy +kmod-tun +unzip +luci-base
+	PROVIDES:=mihomo clash-meta
+	CONFLICTS:=mihomo-core
 	PKGARCH:=$(ARCH_PACKAGES)
 endef
 
-define Package/mihomo-core/description
-	Preinstalled Mihomo Meta core for OpenClash (mipsle softfloat).
+define Package/clashoo/description
+	Prebuilt Mihomo core, runtime scripts and LuCI app for Clashoo (mipsle softfloat).
 endef
 
-define Package/mihomo-core/install
-	$(INSTALL_DIR) $(1)/etc/openclash/core
-	$(INSTALL_BIN) $(CURDIR)/files/clash_meta $(1)/etc/openclash/core/clash_meta
+define Package/clashoo/conffiles
+/etc/config/clashoo
 endef
 
-$(eval $(call BuildPackage,mihomo-core))
+define Package/clashoo/install
+	$(CP) $(CURDIR)/files/* $(1)/
+	-$(TARGET_CROSS)strip $(1)/usr/libexec/clashoo/mihomo-stable >/dev/null 2>&1 || true
+endef
+
+$(eval $(call BuildPackage,clashoo))
 EOF
-    config_set "$MAIN_CONFIG" CONFIG_PACKAGE_mihomo-core y
-    log "  已加入 OpenClash Mihomo 内核（mipsle softfloat）"
+    config_set "$MAIN_CONFIG" CONFIG_PACKAGE_clashoo y
+    log "  已加入 Clashoo（mihomo 内核 + LuCI，预编译落位）"
   else
-    warn "Mihomo 内核全部下载失败，本次固件将不含预装核心"
-    config_set "$MAIN_CONFIG" CONFIG_PACKAGE_mihomo-core n
+    warn "Clashoo 预编译包全部失败，本次固件不含 Clashoo"
+    config_set "$MAIN_CONFIG" CONFIG_PACKAGE_clashoo n
   fi
 else
-  warn "当前架构 ${ARCH_NAME} 不是 mipsel，跳过 Mihomo 内核预装"
-  config_set "$MAIN_CONFIG" CONFIG_PACKAGE_mihomo-core n
+  warn "当前架构 ${ARCH_NAME} 不是 mipsel，跳过 Clashoo"
+  config_set "$MAIN_CONFIG" CONFIG_PACKAGE_clashoo n
 fi
 
 # --- PassWall 最新插件 + Xray/Sing-box 预编译核心 ---
@@ -475,6 +578,7 @@ endef
 define Package/xray-bin/install
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) $(CURDIR)/files/xray $(1)/usr/bin/xray
+	-$(TARGET_CROSS)strip $(1)/usr/bin/xray >/dev/null 2>&1 || true
 endef
 
 $(eval $(call BuildPackage,xray-bin))
@@ -535,6 +639,7 @@ endef
 define Package/sing-box-bin/install
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) $(CURDIR)/files/sing-box $(1)/usr/bin/sing-box
+	-$(TARGET_CROSS)strip $(1)/usr/bin/sing-box >/dev/null 2>&1 || true
 endef
 
 $(eval $(call BuildPackage,sing-box-bin))
@@ -634,9 +739,9 @@ plugin_row "FRP frpc/frps" \
 plugin_row "LuCI FRP" \
   "$(pkg_ver "package/luci-app-frpc/Makefile" "package/luci-app-frps/Makefile")" \
   "$(git_date "${frp_luci_dir:-}")" "https://github.com/laipeng668/luci (frp)"
-plugin_row "Mihomo 内核" \
-  "OpenClash core master" \
-  "$(date -u +%F)" "https://github.com/vernesong/OpenClash/tree/core/master/meta"
+plugin_row "Clashoo (Mihomo)" \
+  "2026.11.29 / mihomo 1.19.34" \
+  "预编译 mipsel_24kc" "https://github.com/kenzok8/openwrt-clashoo"
 plugin_row "Xray-core" \
   "26.11.9" \
   "预编译 mips32le" "https://github.com/XTLS/Xray-core"
@@ -734,4 +839,4 @@ grep -q '^CONFIG_TARGET_ramips_mt7621_DEVICE_xiaomi_mi-router-cr6608=y$' "$MAIN_
 safe_rm tmp/.packageinfo tmp/.targetinfo tmp/.packageauxvars
 
 log "定制完成，当前关键项："
-grep -E '^CONFIG_PACKAGE_(kmod-tun|mihomo-core|xray-bin|sing-box-bin|kmod-nft-bridge|kmod-ebtables|kmod-ebtables-ipv4|kmod-ebtables-ipv6|kmod-br-netfilter|ebtables-legacy|ebtables-legacy-utils|luci-theme-argon|luci-app-argon-config|luci-theme-aurora|zerotier|luci-app-zerotier|easytier|easytier-noweb|luci-app-easytier|ddns-go|luci-app-ddns-go|frpc|frps|luci-app-frpc|luci-app-frps|luci-app-store|luci-app-wechatpush|xray-core|v2ray-core)=' "$MAIN_CONFIG" || true
+grep -E '^CONFIG_PACKAGE_(kmod-tun|clashoo|yq-bin|xray-bin|sing-box-bin|kmod-nft-bridge|kmod-ebtables|kmod-ebtables-ipv4|kmod-ebtables-ipv6|kmod-br-netfilter|ebtables-legacy|ebtables-legacy-utils|luci-theme-argon|luci-app-argon-config|luci-theme-aurora|zerotier|luci-app-zerotier|easytier|easytier-noweb|luci-app-easytier|ddns-go|luci-app-ddns-go|frpc|frps|luci-app-frpc|luci-app-frps|luci-app-store|luci-app-wechatpush|xray-core|v2ray-core)=' "$MAIN_CONFIG" || true

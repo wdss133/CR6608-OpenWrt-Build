@@ -1,0 +1,35 @@
+#!/bin/sh
+#
+# 由 cr6608 custom/clashoo 预置：只设定"不会影响现有网络"的默认值。
+# 关键约束：enable=0 —— 刷完机 PassWall 仍在跑，Clashoo 保持停止，
+# 由用户手动关掉 PassWall 后再启用，避免两个代理同时抢 53 与 nft 表。
+
+[ -x /sbin/uci ] || [ -x /bin/uci ] || exit 0
+[ -f /etc/config/clashoo ] || exit 0
+command -v uci >/dev/null 2>&1 || exit 0
+
+# 内核与模式
+uci -q set clashoo.config.core='2'            # 2 = mihomo 稳定版
+uci -q set clashoo.config.core_type='mihomo'
+uci -q set clashoo.config.enhanced_mode='fake-ip'
+uci -q set clashoo.config.p_mode='rule'
+
+# 透明代理端口（与 fw4.sh 的 CORE_ROUTING_MARK=0x1a0a 对应 routing-mark 6666）
+uci -q set clashoo.config.redir_port='7891'
+uci -q set clashoo.config.tproxy_port='7982'
+uci -q set clashoo.config.mixed_port='7890'
+uci -q set clashoo.config.dash_port='9090'
+uci -q set clashoo.config.tcp_mode='redirect'
+uci -q set clashoo.config.udp_mode='tproxy'
+
+# 大陆绕行交给 nft 的 geoip 表，mihomo 里不再重复跑 GEOIP 规则
+uci -q set clashoo.config.bypass_china='1'
+uci -q set clashoo.config.bypass_china_ipv6='1'
+uci -q set clashoo.config.enable_ipv6='0'
+uci -q set clashoo.config.enable_dns='1'
+
+# 默认不启动：等用户手动停 PassWall 后再开
+uci -q set clashoo.config.enable='0'
+
+uci -q commit clashoo
+exit 0
