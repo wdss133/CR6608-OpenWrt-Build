@@ -34,9 +34,11 @@
 - zerotier
 - luci-app-zerotier
 - clashoo
+- yq-bin
 - luci-app-passwall
 - xray-bin
 - sing-box-bin
+- haproxy
 - ddns-go
 - luci-app-ddns-go
 - frpc
