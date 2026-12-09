@@ -63,11 +63,10 @@ uci -q set luci.main=core
 uci -q set luci.main.mediaurlbase='/luci-static/argon'
 uci -q commit luci
 
-# 只修改 root 行，不覆盖整个 shadow，也不依赖某一版冒号布局。
-if grep -q '^root:' /etc/shadow; then
-  sed -i 's|^root:[^:]*:|root:$1$V4UetPzk$CYXluq4wUazHjmCDBCqXF.:|' /etc/shadow
-  chmod 600 /etc/shadow
-fi
+# 不设任何默认密码：上游原始固件本来就是 root 无密码。
+# 保留配置刷机时 /etc/shadow 由 sysupgrade 备份恢复，用户改过的密码不会被覆盖；
+# 全新刷机则 root 无密码，首次访问 LuCI 会强制设置密码（空密码 SSH 会被 dropbear 拒绝）。
+# 2026-12-09 之前这里硬编码 password 的 md5crypt，导致每次刷机都把用户密码重置。
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/99-cr6608-defaults
