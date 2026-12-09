@@ -512,6 +512,12 @@ else
   config_set "$MAIN_CONFIG" CONFIG_PACKAGE_clashoo n
 fi
 
+# 双保险：ImmortalWrt 的 distfeeds 里就带 immortalwrt_openclash 源，
+# luci-app-openclash 在源码树默认 =y。只删 vernesong 的 feed 拦不住它，
+# 必须在 .config 里显式 not set（2026-12-05 那次构建就是漏了这一步）。
+config_set "$MAIN_CONFIG" CONFIG_PACKAGE_luci-app-openclash n
+config_set "$MAIN_CONFIG" CONFIG_PACKAGE_mihomo-core n
+
 # --- PassWall 最新插件 + Xray/Sing-box 预编译核心 ---
 # 新版 PassWall 的 Xray/Sing-box 源码包要求 Go 1.27+，而 24.10 只有 Go 1.23；
 # 因此插件用最新源码，核心改为官方 mipsle 预编译二进制，避免源码编译失败。
