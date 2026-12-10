@@ -1,0 +1,13 @@
+# 保证 shell 脚本与配置在仓库内一律 LF，避免 Linux CI 执行时出现 bad interpreter
+* text=auto eol=lf
+
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.seed text eol=lf
+*.md text eol=lf
+
+# 二进制资产不做换行转换
+*.mrs binary
+custom/yq-bin/yq binary
