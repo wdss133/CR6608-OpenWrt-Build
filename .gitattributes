@@ -10,4 +10,5 @@
 
 # 二进制资产不做换行转换
 *.mrs binary
+custom/yq-bin/yq.gz binary
 custom/yq-bin/yq binary

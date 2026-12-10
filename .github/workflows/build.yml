@@ -272,6 +272,13 @@ jobs:
             echo "Clashoo 产物就位: $f ($(stat -c%s "$clashoo_root/$f") bytes)"
           fi
         done
+        # yq 必须是 soft-float 版（MT7621 1004Kc 无 FPU，hard-float 会 SIGILL）
+        if [ ! -s package/yq-bin/files/yq ]; then
+          echo "::error::yq-bin 产物缺失: package/yq-bin/files/yq"
+          fail=1
+        else
+          echo "yq 产物就位: $(stat -c%s package/yq-bin/files/yq) bytes"
+        fi
         grep -q '^CONFIG_PACKAGE_v2ray-core=y' .config && { echo "::error::v2ray-core 不应被选中"; fail=1; }
         if grep -qE '^CONFIG_PACKAGE_(adguardhome|luci-app-adguardhome)=y' .config; then
           echo "::error::AdGuardHome 已按需求禁用，不能出现在 .config"          fail=1

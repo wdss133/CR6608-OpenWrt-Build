@@ -349,11 +349,18 @@ if [ "$ARCH_NAME" = "mipsel" ]; then
   # 是 hard-float 编译的，在本机上执行浮点指令会 SIGILL（"Illegal instruction"）。
   # Clashoo 的所有 yq 调用点都有 `command -v yq` 守卫，但坏掉的二进制会让守卫
   # 误判为「已安装」，进而走进崩溃分支，整个服务起不来。
-  if [ -f "${CUSTOM_DIR}/yq-bin/yq" ] && [ -s "${CUSTOM_DIR}/yq-bin/yq" ]; then
-    cp -f "${CUSTOM_DIR}/yq-bin/yq" package/yq-bin/files/yq
-    chmod 0755 package/yq-bin/files/yq
-    yq_ok=1
-    log "  yq: 使用仓库内置 soft-float 二进制 (${CUSTOM_DIR}/yq-bin/yq)"
+  #
+  # 仓库里存的是 gzip 压缩版（16MB → 5.3MB）：git 推大文件经代理会 HTTP 408，
+  # 压缩后能稳定推上去，构建时再解压。
+  if [ -f "${CUSTOM_DIR}/yq-bin/yq.gz" ] && [ -s "${CUSTOM_DIR}/yq-bin/yq.gz" ]; then
+    if gzip -dc "${CUSTOM_DIR}/yq-bin/yq.gz" > package/yq-bin/files/yq 2>/dev/null \
+       && [ -s package/yq-bin/files/yq ]; then
+      chmod 0755 package/yq-bin/files/yq
+      yq_ok=1
+      log "  yq: 使用仓库内置 soft-float 二进制（${CUSTOM_DIR}/yq-bin/yq.gz）"
+    else
+      warn "yq 内置压缩包解压失败，回退到在线下载"
+    fi
   fi
   # 兜底：从 GitHub 拉官方 hard-float 版（仅当内置文件缺失时）。
   # 官方版在本机不能跑，仅作最后保险，且会在下方标记为「可能不可用」。
@@ -363,10 +370,13 @@ if [ "$ARCH_NAME" = "mipsel" ]; then
       "https://gh-proxy.com/https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_mipsle"
     do
       if curl -fLsS --connect-timeout 30 --retry 3 "$yq_url" -o "$yq_dir/yq"; then
+        # 官方版是 hard-float，在无 FPU 的 MT7621 上会 SIGILL。
+        # 但构建机是 x86_64，无法在构建期判断目标机能否执行，
+        # 所以这里明确告警：固件装上后若 Clashoo 起不来，先查这里。
         cp -f "$yq_dir/yq" package/yq-bin/files/yq
         chmod 0755 package/yq-bin/files/yq
         yq_ok=1
-        warn "yq 使用官方 hard-float 二进制，MT7621 无 FPU 可能 SIGILL；建议在 custom/yq-bin/yq 放入 soft-float 版本"
+        warn "yq 用了官方 hard-float 二进制：MT7621(1004Kc) 无 FPU 会 SIGILL，Clashoo 可能起不来；请在 custom/yq-bin/yq.gz 放入 soft-float 版本"
         break
       fi
       warn "yq 下载失败，尝试下一个地址: $yq_url"
