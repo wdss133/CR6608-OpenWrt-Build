@@ -344,19 +344,35 @@ yq_dir="$SOURCE_TMP/yq-bin"
 if [ "$ARCH_NAME" = "mipsel" ]; then
   mkdir -p "$yq_dir" package/yq-bin/files
   yq_ok=0
-  for yq_url in \
-    "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_mipsle" \
-    "https://gh-proxy.com/https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_mipsle"
-  do
-    if curl -fLsS --connect-timeout 30 --retry 3 "$yq_url" -o "$yq_dir/yq"; then
-      yq_ok=1
-      break
-    fi
-    warn "yq 下载失败，尝试下一个地址: $yq_url"
-  done
-  if [ "$yq_ok" -eq 1 ]; then
-    cp -f "$yq_dir/yq" package/yq-bin/files/yq
+  # 优先用仓库内置的 soft-float 二进制。
+  # 背景：MT7621 是 MIPS 1004Kc（无 FPU），而 mikefarah 官方 yq_linux_mipsle
+  # 是 hard-float 编译的，在本机上执行浮点指令会 SIGILL（"Illegal instruction"）。
+  # Clashoo 的所有 yq 调用点都有 `command -v yq` 守卫，但坏掉的二进制会让守卫
+  # 误判为「已安装」，进而走进崩溃分支，整个服务起不来。
+  if [ -f "${CUSTOM_DIR}/yq-bin/yq" ] && [ -s "${CUSTOM_DIR}/yq-bin/yq" ]; then
+    cp -f "${CUSTOM_DIR}/yq-bin/yq" package/yq-bin/files/yq
     chmod 0755 package/yq-bin/files/yq
+    yq_ok=1
+    log "  yq: 使用仓库内置 soft-float 二进制 (${CUSTOM_DIR}/yq-bin/yq)"
+  fi
+  # 兜底：从 GitHub 拉官方 hard-float 版（仅当内置文件缺失时）。
+  # 官方版在本机不能跑，仅作最后保险，且会在下方标记为「可能不可用」。
+  if [ "$yq_ok" -ne 1 ]; then
+    for yq_url in \
+      "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_mipsle" \
+      "https://gh-proxy.com/https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_mipsle"
+    do
+      if curl -fLsS --connect-timeout 30 --retry 3 "$yq_url" -o "$yq_dir/yq"; then
+        cp -f "$yq_dir/yq" package/yq-bin/files/yq
+        chmod 0755 package/yq-bin/files/yq
+        yq_ok=1
+        warn "yq 使用官方 hard-float 二进制，MT7621 无 FPU 可能 SIGILL；建议在 custom/yq-bin/yq 放入 soft-float 版本"
+        break
+      fi
+      warn "yq 下载失败，尝试下一个地址: $yq_url"
+    done
+  fi
+  if [ "$yq_ok" -eq 1 ]; then
     cat > package/yq-bin/Makefile <<'EOF'
 include $(TOPDIR)/rules.mk
 
@@ -377,19 +393,19 @@ endef
 define Package/yq-bin
 	SECTION:=utils
 	CATEGORY:=Utilities
-	TITLE:=yq YAML processor (prebuilt)
+	TITLE:=yq YAML processor (prebuilt, soft-float)
 	DEPENDS:=@mipsel
 	PKGARCH:=$(ARCH_PACKAGES)
 endef
 
 define Package/yq-bin/description
-	Prebuilt yq 4.54.3 (mipsle) used by Clashoo for config merging.
+	Prebuilt yq 4.54.3 (mipsle soft-float) used by Clashoo for config merging.
+	Soft-float build is required on MIPS 1004Kc (no FPU).
 endef
 
 define Package/yq-bin/install
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) $(CURDIR)/files/yq $(1)/usr/bin/yq
-	-$(TARGET_CROSS)strip $(1)/usr/bin/yq >/dev/null 2>&1 || true
 endef
 
 $(eval $(call BuildPackage,yq-bin))
@@ -446,15 +462,27 @@ if [ "$ARCH_NAME" = "mipsel" ]; then
     done
 
     mkdir -p package/clashoo/files/etc/uci-defaults \
-             package/clashoo/files/usr/share/clashoo/config/custom
+             package/clashoo/files/usr/share/clashoo/config/custom \
+             package/clashoo/files/usr/share/clashoo/ruleset
     if [ -f "$CUSTOM_DIR/clashoo/cr6608-policy.yaml" ]; then
       cp -f "$CUSTOM_DIR/clashoo/cr6608-policy.yaml" \
             package/clashoo/files/usr/share/clashoo/config/custom/cr6608-policy.yaml
+    fi
+    # 国内直连 / 非国内分流用的 mrs 规则集（mihomo 只认 mrs，不认 srs）
+    if [ -d "$CUSTOM_DIR/clashoo/ruleset" ]; then
+      cp -f "$CUSTOM_DIR/clashoo/ruleset/"*.mrs \
+            package/clashoo/files/usr/share/clashoo/ruleset/ 2>/dev/null || true
     fi
     if [ -f "$CUSTOM_DIR/clashoo/99-clashoo-cr6608" ]; then
       cp -f "$CUSTOM_DIR/clashoo/99-clashoo-cr6608" \
             package/clashoo/files/etc/uci-defaults/99-clashoo-cr6608
       chmod 0755 package/clashoo/files/etc/uci-defaults/99-clashoo-cr6608
+    fi
+    # 守护脚本：清理 PassWall 残留的 nft 表 + 保证 dnsmasq 上游可用
+    if [ -f "$CUSTOM_DIR/clashoo/99-clashoo-guard.sh" ]; then
+      cp -f "$CUSTOM_DIR/clashoo/99-clashoo-guard.sh" \
+            package/clashoo/files/usr/share/clashoo/99-clashoo-guard.sh
+      chmod 0755 package/clashoo/files/usr/share/clashoo/99-clashoo-guard.sh
     fi
 
     cat > package/clashoo/Makefile <<'EOF'
