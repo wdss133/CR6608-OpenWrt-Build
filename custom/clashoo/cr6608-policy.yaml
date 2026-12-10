@@ -1,36 +1,26 @@
-# ============================================================================
-# CR6608 代理策略模板（mihomo / Clash Meta）
-# 由固件预置在 /usr/share/clashoo/config/custom/cr6608-policy.yaml
+# CR6608 / Clashoo 策略：倍率分级 + 地区优先 + 住宅锁定
+# 由 2026-12-10 对话约定生成
+# 端口 / DNS / bypass_china 由 Clashoo 的 mixin 从 UCI 覆盖，此处只管节点与规则
 #
-# 用法（刷机后一次性，两分钟）：
-#   1) 把下面三处 SUB_URL 换成机场订阅链接（三个 provider 用同一条链接）
-#   2) cp 到 /etc/clashoo/config.yaml
-#   3) LuCI → 服务 → Clashoo：内核选 mihomo 稳定版，勾"仅内核模式"，启用
-#
-# 设计意图：
-#   · filter 用正则把 ×1.5 / ×1.22 / IPLC / 看片专线 全部物理排除，只留 ×0.96
-#   · fallback 只在当前节点探测失败才换，不按延迟择优 → IP 不会来回跳
-#   · AI 域名单独走 select 组，手选后永久锁死（store-selected 记住选择）
-# ============================================================================
+# 用户规则回顾：
+#   1) 倍率优先：先 <1 倍率，再 ≥1 倍率
+#   2) 地区优先：美国 > 香港 > 日本
+#   3) 协议偏好：排除 SS（机场的 SS 全在 IPLC/IEPL 线路里）
+#   4) 住宅 IP 单独一组，select 手动锁，永不自动切换
+#   5) IP 稳定性：fallback 而非 url-test —— 挂了才换，不按延迟择优
 
 mixed-port: 7890
 redir-port: 7891
 tproxy-port: 7982
-routing-mark: 6666
 allow-lan: true
 bind-address: '*'
-mode: rule
-log-level: info
-ipv6: false
+routing-mark: 6666
 external-controller: 0.0.0.0:9090
-
-profile:
-  store-selected: true
-  store-fake-ip: true
-  store-proxy-provider: true
+ipv6: false
 
 dns:
   enable: true
+  listen: 0.0.0.0:1053
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   default-nameserver:
@@ -43,65 +33,181 @@ dns:
     - 223.5.5.5
   respect-rules: true
 
-# ---- 候选池准入：只放 ×0.96 的 USA / HK / Japan GO 线 ----
+mode: rule
+log-level: warning
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+  store-proxy-provider: true
+
+# ---------------------------------------------------------------------------
+# 公共排除项（三类池共用）
+#   看片   —— vless 落地，IP 纯净度不可控
+#   iplc   —— SS 协议（用户明确不要）
+#   iepl   —— SS 协议
+#   免费   —— ikuuu 节点无倍率标记，质量不可控
+#   自建   —— CF 节点属于自建订阅，单独管理
+#   流量/到期/套餐 —— 信息位，非节点
+# ---------------------------------------------------------------------------
 proxy-providers:
-  机场-美国:
+  # ===== 低倍率档（< 1 倍率）：美国 =====
+  美-低:
     type: http
-    url: "SUB_URL"
+    url: "https://pnvx.wdss.ip-ddns.com/adf36gsg43yg5323rfd/02c23168-5328-4e0b-be7c-eda56922884b?clash"
     interval: 3600
-    path: ./providers/us.yaml
-    filter: "(?i)(usa|美国).*×0\\.96"
-    exclude-filter: "(?i)(看片|iplc|×1\\.|×0\\.86|流量剩余|到期时间)"
+    path: ./providers/us-low.yaml
     header:
       User-Agent: ["clash-verge/v2.0"]
+    filter: '(?i)(usa|美国).*(x|×)0\.'
+    exclude-filter: '(?i)(看片|iplc|iepl|免费|自建|流量剩余|到期时间|套餐)'
     health-check: { enable: true, url: https://www.gstatic.com/generate_204, interval: 600 }
 
-  机场-香港:
+  # ===== 低倍率档（< 1 倍率）：香港 =====
+  港-低:
     type: http
-    url: "SUB_URL"
+    url: "https://pnvx.wdss.ip-ddns.com/adf36gsg43yg5323rfd/02c23168-5328-4e0b-be7c-eda56922884b?clash"
     interval: 3600
-    path: ./providers/hk.yaml
-    filter: "(?i)(hk|hong ?kong|香港).*×0\\.96"
-    exclude-filter: "(?i)(看片|iplc|×1\\.|×0\\.86|流量剩余|到期时间)"
+    path: ./providers/hk-low.yaml
     header:
       User-Agent: ["clash-verge/v2.0"]
+    filter: '(?i)(hk|hong ?kong|香港).*(x|×)0\.'
+    exclude-filter: '(?i)(看片|iplc|iepl|免费|自建|流量剩余|到期时间|套餐)'
     health-check: { enable: true, url: https://www.gstatic.com/generate_204, interval: 600 }
 
-  机场-日本:
+  # ===== 低倍率档（< 1 倍率）：日本 =====
+  日-低:
     type: http
-    url: "SUB_URL"
+    url: "https://pnvx.wdss.ip-ddns.com/adf36gsg43yg5323rfd/02c23168-5328-4e0b-be7c-eda56922884b?clash"
     interval: 3600
-    path: ./providers/jp.yaml
-    filter: "(?i)(japan|日本).*×0\\.96"
-    exclude-filter: "(?i)(看片|iplc|×1\\.|×0\\.86|流量剩余|到期时间)"
+    path: ./providers/jp-low.yaml
     header:
       User-Agent: ["clash-verge/v2.0"]
+    filter: '(?i)(japan|日本).*(x|×)0\.'
+    exclude-filter: '(?i)(看片|iplc|iepl|免费|自建|流量剩余|到期时间|套餐)'
     health-check: { enable: true, url: https://www.gstatic.com/generate_204, interval: 600 }
 
-# ---- 策略组：use 的顺序就是地区优先级（美国 → 香港 → 日本）----
+  # ===== 高倍率档（≥ 1 倍率）：美国 =====
+  # 只收 1.x 档（×1.1 ~ ×1.7），不含 0.x —— 避免与「低倍率档」重复
+  美-高:
+    type: http
+    url: "https://pnvx.wdss.ip-ddns.com/adf36gsg43yg5323rfd/02c23168-5328-4e0b-be7c-eda56922884b?clash"
+    interval: 3600
+    path: ./providers/us-high.yaml
+    header:
+      User-Agent: ["clash-verge/v2.0"]
+    filter: '(?i)(usa|美国).*(x|×)1\.'
+    exclude-filter: '(?i)(看片|iplc|iepl|免费|自建|流量剩余|到期时间|套餐)'
+    health-check: { enable: true, url: https://www.gstatic.com/generate_204, interval: 600 }
+
+  # ===== 高倍率档（≥ 1 倍率）：香港 =====
+  港-高:
+    type: http
+    url: "https://pnvx.wdss.ip-ddns.com/adf36gsg43yg5323rfd/02c23168-5328-4e0b-be7c-eda56922884b?clash"
+    interval: 3600
+    path: ./providers/hk-high.yaml
+    header:
+      User-Agent: ["clash-verge/v2.0"]
+    filter: '(?i)(hk|hong ?kong|香港).*(x|×)1\.'
+    exclude-filter: '(?i)(看片|iplc|iepl|免费|自建|流量剩余|到期时间|套餐)'
+    health-check: { enable: true, url: https://www.gstatic.com/generate_204, interval: 600 }
+
+  # ===== 高倍率档（≥ 1 倍率）：日本 =====
+  日-高:
+    type: http
+    url: "https://pnvx.wdss.ip-ddns.com/adf36gsg43yg5323rfd/02c23168-5328-4e0b-be7c-eda56922884b?clash"
+    interval: 3600
+    path: ./providers/jp-high.yaml
+    header:
+      User-Agent: ["clash-verge/v2.0"]
+    filter: '(?i)(japan|日本).*(x|×)1\.'
+    exclude-filter: '(?i)(看片|iplc|iepl|免费|自建|流量剩余|到期时间|套餐)'
+    health-check: { enable: true, url: https://www.gstatic.com/generate_204, interval: 600 }
+
+  # ===== 住宅（🏠）池：单独给「住宅固定」select 组用 =====
+  # 住宅节点一律高倍率（1.1~1.7），只取 anytls 线路（排除 IEPL/IPLC 的 SS）
+  住宅:
+    type: http
+    url: "https://pnvx.wdss.ip-ddns.com/adf36gsg43yg5323rfd/02c23168-5328-4e0b-be7c-eda56922884b?clash"
+    interval: 3600
+    path: ./providers/home.yaml
+    header:
+      User-Agent: ["clash-verge/v2.0"]
+    filter: '🏠'
+    exclude-filter: '(?i)(看片|iplc|iepl|免费|自建|流量剩余|到期时间|套餐)'
+    health-check: { enable: true, url: https://www.gstatic.com/generate_204, interval: 600 }
+
+# ---------------------------------------------------------------------------
+# fallback 的 use 顺序 = 优先级顺序（严格按用户规则）：
+#   1. 美国低倍率（<1）
+#   2. 香港低倍率（<1）
+#   3. 日本低倍率（<1）
+#   4. 美国高倍率（≥1）
+#   5. 香港高倍率（≥1）
+#   6. 日本高倍率（≥1）
+# fallback 只在当前节点探测失败时才往后换，不按延迟择优 → IP 不会来回跳
+# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# 国内直连规则集
+#   Clashoo 自带 cn.mrs（国内域名）与 cn-ip.srs（国内 IP），位于
+#   /etc/clashoo/ruleset/，声明后直接引用，无需 10MB 的 geosite.dat
+#   cn_domain  → 国内域名直连
+#   cn_ip     → 国内 IP 直连
+#   非国内     → 走代理
+# ---------------------------------------------------------------------------
+rule-providers:
+  cn_domain:
+    type: file
+    path: ./ruleset/cn.mrs
+    format: mrs
+    behavior: domain
+  cn_ip:
+    type: file
+    path: ./ruleset/cn-ip.mrs
+    format: mrs
+    behavior: ipcidr
+  not_cn:
+    type: file
+    path: ./ruleset/not-cn.mrs
+    format: mrs
+    behavior: domain
+
 proxy-groups:
   - name: 日常
     type: fallback
-    use: [机场-美国, 机场-香港, 机场-日本]
+    use:
+      - 美-低
+      - 港-低
+      - 日-低
+      - 美-高
+      - 港-高
+      - 日-高
     url: https://www.gstatic.com/generate_204
     interval: 600
     lazy: true
 
-  # 需要固定出口的场景（AI 工具等）：手选一次，之后永不自动切
-  - name: 固定出口
+  # 住宅 IP：手动锁一个，永不自动切换（store-selected 会记住选择）
+  - name: 住宅固定
     type: select
-    use: [机场-美国, 机场-香港, 机场-日本]
-
-  - name: 兜底
-    type: select
-    use: [机场-香港, 机场-日本, 机场-美国]
+    use:
+      - 住宅
 
 rules:
-  - DOMAIN-SUFFIX,openai.com,固定出口
-  - DOMAIN-SUFFIX,chatgpt.com,固定出口
-  - DOMAIN-SUFFIX,anthropic.com,固定出口
-  - DOMAIN-SUFFIX,claude.ai,固定出口
-  - DOMAIN-SUFFIX,gemini.google.com,固定出口
-  - DOMAIN-SUFFIX,aistudio.google.com,固定出口
-  - DOMAIN-SUFFIX,perplexity.ai,固定出口
+  # ---- AI 域名 → 住宅固定组（手动锁定，不自动切换）----
+  - DOMAIN-SUFFIX,openai.com,住宅固定
+  - DOMAIN-SUFFIX,chatgpt.com,住宅固定
+  - DOMAIN-SUFFIX,anthropic.com,住宅固定
+  - DOMAIN-SUFFIX,claude.ai,住宅固定
+  - DOMAIN-SUFFIX,gemini.google.com,住宅固定
+  - DOMAIN-SUFFIX,aistudio.google.com,住宅固定
+  - DOMAIN-SUFFIX,perplexity.ai,住宅固定
+
+  # ---- 国内直连 ----
+  - RULE-SET,cn_domain,DIRECT
+  - RULE-SET,cn_ip,DIRECT
+
+  # ---- 非国内域名 → 代理 ----
+  - RULE-SET,not_cn,日常
+
+  # ---- 其余兜底 → 代理 ----
   - MATCH,日常
