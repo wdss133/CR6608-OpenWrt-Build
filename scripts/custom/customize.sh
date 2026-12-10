@@ -517,6 +517,12 @@ if [ "$ARCH_NAME" = "mipsel" ]; then
             package/clashoo/files/usr/share/clashoo/99-clashoo-guard.sh
       chmod 0755 package/clashoo/files/usr/share/clashoo/99-clashoo-guard.sh
     fi
+    # 服务默认状态：预装但默认不自启（PassWall / haproxy-lb / wechatpush / frps / zerotier）
+    if [ -f "$CUSTOM_DIR/clashoo/98-service-defaults" ]; then
+      cp -f "$CUSTOM_DIR/clashoo/98-service-defaults" \
+            package/clashoo/files/etc/uci-defaults/98-service-defaults
+      chmod 0755 package/clashoo/files/etc/uci-defaults/98-service-defaults
+    fi
 
     cat > package/clashoo/Makefile <<'EOF'
 include $(TOPDIR)/rules.mk

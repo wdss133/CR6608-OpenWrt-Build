@@ -1,0 +1,27 @@
+#!/bin/sh
+#
+# CR6608 服务默认状态
+#
+# 固件里预装 ≠ 开机自启。这里把「装上了但当前用不上 / 配置无效」的服务
+# 统一设为不自启，避免：
+#   1. 两个代理内核同时抢 53 端口与 nft 表（PassWall vs Clashoo）
+#   2. haproxy-lb 把流量转给已经失效的机场后端
+#   3. wechatpush 在 AppToken 是占位符时反复重启刷出僵尸进程
+#   4. frps 服务端在配置里 enabled=0 的情况下仍被拉起
+#
+# 全部只是停止 + 关闭自启，不卸载任何包 —— 用户随时可在 LuCI 里重新启用。
+# 2026-12-10 实测：wechatpush 配置里的 AppToken 是 "AT_xxx 的APP_TOKEN" 占位符，
+# 进程反复重启后留下十余个 defunct，占内存还刷日志。
+
+[ -x /sbin/uci ] || [ -x /bin/uci ] || exit 0
+command -v uci >/dev/null 2>&1 || exit 0
+
+# 这些服务在 CR6608 上默认不随开机启动
+for svc in passwall haproxy-lb wechatpush frps zerotier; do
+	if [ -x "/etc/init.d/$svc" ]; then
+		/etc/init.d/$svc stop >/dev/null 2>&1
+		/etc/init.d/$svc disable >/dev/null 2>&1
+	fi
+done
+
+exit 0

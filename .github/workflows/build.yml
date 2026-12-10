@@ -253,10 +253,21 @@ jobs:
         fi
 
         # 关键包硬校验：这些缺一个固件就不完整
+        # 注意：v2ray-geoip / v2ray-geosite 已从必装清单移除 ——
+        #   它们是 xray-core 的附属地理库（共 24MB），而本固件用预编译的
+        #   xray-bin / sing-box-bin，走的是 mrs 规则集，根本不读这两个文件。
+        #   留着纯属浪费根分区空间。
         fail=0
-        for p in xray-bin sing-box-bin v2ray-geoip v2ray-geosite luci-app-passwall clashoo yq-bin luci-theme-argon kmod-tun frpc frps luci-app-frpc luci-app-frps kmod-nft-bridge kmod-ebtables kmod-ebtables-ipv4 kmod-ebtables-ipv6 kmod-br-netfilter ebtables-legacy ebtables-legacy-utils; do
+        for p in xray-bin sing-box-bin luci-app-passwall clashoo yq-bin luci-theme-argon kmod-tun frpc frps luci-app-frpc luci-app-frps kmod-nft-bridge kmod-ebtables kmod-ebtables-ipv4 kmod-ebtables-ipv6 kmod-br-netfilter ebtables-legacy ebtables-legacy-utils; do
           if ! grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
             echo "::error::关键包未选中: ${p}"
+            fail=1
+          fi
+        done
+        # 无用的附属包：预编译内核用不到，装了纯占地方
+        for p in v2ray-geoip v2ray-geosite vim-fuller vim-runtime shadowsocks-rust-sslocal; do
+          if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
+            echo "::error::无用包不应被选中: ${p}（预编译内核用不到）"
             fail=1
           fi
         done
