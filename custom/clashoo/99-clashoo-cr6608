@@ -4,6 +4,11 @@
 # 关键约束：enable=0 —— 刷完机 PassWall 仍在跑，Clashoo 保持停止，
 # 由用户手动关掉 PassWall 后再启用，避免两个代理同时抢 53 与 nft 表。
 
+# 策略文件与 mrs 规则集已经固化进固件：
+#   /usr/share/clashoo/config/custom/cr6608-policy.yaml
+#   /usr/share/clashoo/ruleset/{cn,cn-ip,not-cn}.mrs
+# 刷完机只需在 LuCI 里启用 Clashoo，策略即生效。
+
 [ -x /sbin/uci ] || [ -x /bin/uci ] || exit 0
 [ -f /etc/config/clashoo ] || exit 0
 command -v uci >/dev/null 2>&1 || exit 0
@@ -13,6 +18,10 @@ uci -q set clashoo.config.core='2'            # 2 = mihomo 稳定版
 uci -q set clashoo.config.core_type='mihomo'
 uci -q set clashoo.config.enhanced_mode='fake-ip'
 uci -q set clashoo.config.p_mode='rule'
+
+# 直接使用固化在固件里的策略文件
+# （倍率分级 + 地区优先 + 住宅锁定；要改规则只改这一份 YAML）
+uci -q set clashoo.config.use_config='/usr/share/clashoo/config/custom/cr6608-policy.yaml'
 
 # 透明代理端口（与 fw4.sh 的 CORE_ROUTING_MARK=0x1a0a 对应 routing-mark 6666）
 uci -q set clashoo.config.redir_port='7891'
@@ -32,4 +41,13 @@ uci -q set clashoo.config.enable_dns='1'
 uci -q set clashoo.config.enable='0'
 
 uci -q commit clashoo
+
+# 注册守护 cron：清理 PassWall 残留的 nft 表 + 保证 dnsmasq 上游可用
+# （详见 /usr/share/clashoo/99-clashoo-guard.sh 顶部说明）
+GUARD=/usr/share/clashoo/99-clashoo-guard.sh
+if [ -x "$GUARD" ] && [ -x /usr/bin/crontab ]; then
+	( crontab -l 2>/dev/null | grep -v "99-clashoo-guard.sh" | grep -v "passwall-auto-switch.sh";
+	  echo "*/5 * * * * sh $GUARD >/dev/null 2>&1" ) | crontab - 2>/dev/null
+fi
+
 exit 0
