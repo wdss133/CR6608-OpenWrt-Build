@@ -430,7 +430,7 @@ clashoo_dir="$SOURCE_TMP/clashoo"
 clashoo_ok=0
 if [ "$ARCH_NAME" = "mipsel" ]; then
   safe_rm package/clashoo
-  mkdir -p "$clashoo_dir" "$clashoo_dir/luci" package/clashoo/files
+  mkdir -p "$clashoo_dir" "$clashoo_dir/luci" "$clashoo_dir/i18n" package/clashoo/files
 
   for base in \
     "https://github.com/kenzok8/openwrt-clashoo/releases/download/v2026.11.29" \
@@ -448,6 +448,7 @@ if [ "$ARCH_NAME" = "mipsel" ]; then
 
   if [ "$clashoo_ok" -eq 1 ]; then
     # LuCI 界面（0.39MB）叠加进同一个包：少一个包，少一处依赖，少一处失败点
+    luci_ok=0
     for base in \
       "https://github.com/kenzok8/openwrt-clashoo/releases/download/v2026.11.29" \
       "https://gh-proxy.com/https://github.com/kenzok8/openwrt-clashoo/releases/download/v2026.11.29"
@@ -456,9 +457,31 @@ if [ "$ARCH_NAME" = "mipsel" ]; then
            "$base/luci-app-clashoo_${clashoo_luci_ver}_all.ipk" -o "$clashoo_dir/luci.ipk" \
          && tar -xzf "$clashoo_dir/luci.ipk" -C "$clashoo_dir/luci" 2>/dev/null \
          && tar -xzf "$clashoo_dir/luci/data.tar.gz" -C package/clashoo/files 2>/dev/null; then
+        luci_ok=1
         break
       fi
       warn "Clashoo LuCI 包下载/解包失败，尝试下一个地址: $base"
+    done
+
+    # 中文语言包（luci-i18n-clashoo-zh-cn）同样合并进 clashoo 包。
+    # 官方单独提供 all 架构的 ipk，内容只有
+    #   /usr/lib/lua/luci/i18n/clashoo.zh-cn.lmo
+    # 不内置的话，Clashoo 界面全是英文（截图里「客户端 / 正在下载客户端」那段）。
+    # 合并进主包而不是做成独立包：省一个包、少一处 Depends 解析失败点。
+    i18n_ok=0
+    for base in \
+      "https://github.com/kenzok8/openwrt-clashoo/releases/download/v2026.11.29" \
+      "https://gh-proxy.com/https://github.com/kenzok8/openwrt-clashoo/releases/download/v2026.11.29"
+    do
+      if curl -fLsS --connect-timeout 30 --retry 3 \
+           "$base/luci-i18n-clashoo-zh-cn_${clashoo_luci_ver}_all.ipk" -o "$clashoo_dir/i18n.ipk" \
+         && tar -xzf "$clashoo_dir/i18n.ipk" -C "$clashoo_dir/i18n" 2>/dev/null \
+         && tar -xzf "$clashoo_dir/i18n/data.tar.gz" -C package/clashoo/files 2>/dev/null \
+         && [ -f package/clashoo/files/usr/lib/lua/luci/i18n/clashoo.zh-cn.lmo ]; then
+        i18n_ok=1
+        break
+      fi
+      warn "Clashoo 中文语言包下载/解包失败，尝试下一个地址: $base"
     done
 
     mkdir -p package/clashoo/files/etc/uci-defaults \
@@ -531,6 +554,16 @@ $(eval $(call BuildPackage,clashoo))
 EOF
     config_set "$MAIN_CONFIG" CONFIG_PACKAGE_clashoo y
     log "  已加入 Clashoo（mihomo 内核 + LuCI，预编译落位）"
+    if [ "$luci_ok" -eq 1 ]; then
+      log "    LuCI 界面已合并"
+    else
+      warn "    LuCI 界面未合并成功，Clashoo 将没有 Web 管理页"
+    fi
+    if [ "$i18n_ok" -eq 1 ]; then
+      log "    中文语言包已合并（clashoo.zh-cn.lmo）"
+    else
+      warn "    中文语言包未合并成功，Clashoo 界面将显示英文"
+    fi
   else
     warn "Clashoo 预编译包全部失败，本次固件不含 Clashoo"
     config_set "$MAIN_CONFIG" CONFIG_PACKAGE_clashoo n

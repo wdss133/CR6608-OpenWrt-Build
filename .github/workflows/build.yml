@@ -260,10 +260,21 @@ jobs:
             fail=1
           fi
         done
+        # Clashoo 产物内容校验：内核、LuCI 界面、中文语言包都必须已落位到打包树。
+        # 语言包缺失时 Clashoo 界面全是英文（曾出现「客户端 / 正在下载客户端」未翻译），
+        # 而且要到刷机后才发现，所以放在这里硬校验。
+        clashoo_root=package/clashoo/files
+        for f in usr/libexec/clashoo/mihomo-stable usr/share/luci/menu.d/luci-app-clashoo.json usr/lib/lua/luci/i18n/clashoo.zh-cn.lmo; do
+          if [ ! -s "$clashoo_root/$f" ]; then
+            echo "::error::Clashoo 产物缺失: $f"
+            fail=1
+          else
+            echo "Clashoo 产物就位: $f ($(stat -c%s "$clashoo_root/$f") bytes)"
+          fi
+        done
         grep -q '^CONFIG_PACKAGE_v2ray-core=y' .config && { echo "::error::v2ray-core 不应被选中"; fail=1; }
         if grep -qE '^CONFIG_PACKAGE_(adguardhome|luci-app-adguardhome)=y' .config; then
-          echo "::error::AdGuardHome 已按需求禁用，不能出现在 .config"
-          fail=1
+          echo "::error::AdGuardHome 已按需求禁用，不能出现在 .config"          fail=1
         fi
         [ "$fail" -eq 0 ] || exit 1
         echo "关键包校验通过"
